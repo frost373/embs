@@ -1,7 +1,7 @@
 {
   "meta": {
-    "catalog_version": 138,
-    "updated_at_ms": 1774926876448
+    "catalog_version": 170,
+    "updated_at_ms": 1777221919655
   },
   "items": [
     {
@@ -181,7 +181,6 @@
       "item_id": "itm-01",
       "name": "小型医疗包",
       "type": [
-        "医疗",
         "医疗包",
         "急救包"
       ],
@@ -189,12 +188,13 @@
       "desc_labels": [
         "小",
         "新",
-        "布制"
+        "布制",
+        "回血"
       ],
       "attrs": {},
       "status": "active",
-      "version": 1,
-      "updated_at_ms": 1773217046232
+      "version": 2,
+      "updated_at_ms": 1776408509485
     },
     {
       "item_id": "ptn-01",
@@ -519,7 +519,7 @@
     },
     {
       "item_id": "swc-01",
-      "name": "开关",
+      "name": "黄色开关",
       "type": [
         "开关",
         "电闸"
@@ -530,12 +530,12 @@
       ],
       "attrs": {},
       "status": "active",
-      "version": 2,
-      "updated_at_ms": 1773283195608
+      "version": 3,
+      "updated_at_ms": 1776219071367
     },
     {
       "item_id": "swc-02",
-      "name": "开关",
+      "name": "红色开关",
       "type": [
         "开关",
         "水闸"
@@ -546,12 +546,12 @@
       ],
       "attrs": {},
       "status": "active",
-      "version": 3,
-      "updated_at_ms": 1773910640204
+      "version": 4,
+      "updated_at_ms": 1776219049907
     },
     {
       "item_id": "swc-03",
-      "name": "开关",
+      "name": "蓝色开关",
       "type": [
         "开关",
         "灯泡开关"
@@ -562,8 +562,8 @@
       ],
       "attrs": {},
       "status": "active",
-      "version": 3,
-      "updated_at_ms": 1773910629900
+      "version": 4,
+      "updated_at_ms": 1776219063598
     },
     {
       "item_id": "bridge-01",
@@ -637,20 +637,22 @@
     },
     {
       "item_id": "house_hospital",
-      "name": "医院",
+      "name": "社区医院",
       "type": [
         "建筑物",
+        "平房",
         "医院"
       ],
       "aliases": [],
       "desc_labels": [
         "白色",
+        "单层",
         "破旧"
       ],
       "attrs": {},
       "status": "active",
-      "version": 1,
-      "updated_at_ms": 1773911528961
+      "version": 2,
+      "updated_at_ms": 1776405497578
     },
     {
       "item_id": "room_warehouse",
@@ -1190,6 +1192,296 @@
       "status": "active",
       "version": 1,
       "updated_at_ms": 1774598599039
+    },
+    {
+      "item_id": "house",
+      "name": "东部战区医院",
+      "type": [
+        "建筑物",
+        "大楼",
+        "医院"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "白色",
+        "多层",
+        "军用"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776405297308
+    },
+    {
+      "item_id": "house_hospital_1",
+      "name": "中心医院",
+      "type": [
+        "建筑群",
+        "医院"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "崭新",
+        "宽阔"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776405620938
+    },
+    {
+      "item_id": "box-03",
+      "name": "黄色集装箱",
+      "type": [
+        "集装箱"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "黄色",
+        "破旧",
+        "敞开"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 2,
+      "updated_at_ms": 1776407232915
+    },
+    {
+      "item_id": "box-04",
+      "name": "蓝色集装箱",
+      "type": [
+        "集装箱"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "蓝色",
+        "崭新",
+        "上锁",
+        "关闭"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776407219780
+    },
+    {
+      "item_id": "house_1",
+      "name": "单身公寓",
+      "type": [
+        "建筑物",
+        "大楼",
+        "住宅楼",
+        "公寓"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "崭新",
+        "玻璃外墙"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 3,
+      "updated_at_ms": 1776409035617
+    },
+    {
+      "item_id": "house_2",
+      "name": "麦当劳大厦",
+      "type": [
+        "建筑物",
+        "大楼",
+        "写字楼"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "崭新",
+        "玻璃外墙"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776409017587
+    },
+    {
+      "item_id": "house_school_1",
+      "name": "学校教学楼",
+      "type": [
+        "建筑物",
+        "大楼",
+        "教学楼"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "破旧",
+        "多层",
+        "水泥外墙"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 2,
+      "updated_at_ms": 1776409497224
+    },
+    {
+      "item_id": "house_school_2",
+      "name": "学校实验楼",
+      "type": [
+        "建筑物",
+        "大楼",
+        "实验楼"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "破旧",
+        "多层",
+        "水泥外墙"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 3,
+      "updated_at_ms": 1776409490193
+    },
+    {
+      "item_id": "house_school_3",
+      "name": "学校宿舍楼",
+      "type": [
+        "建筑物",
+        "大楼",
+        "宿舍楼"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "崭新",
+        "多层",
+        "水泥外墙"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776409554884
+    },
+    {
+      "item_id": "house_3",
+      "name": "院子",
+      "type": [
+        "院子",
+        "后院",
+        "空地"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "空旷",
+        "被围栏围起来"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776655895539
+    },
+    {
+      "item_id": "roadblock_1",
+      "name": "雪糕筒",
+      "type": [
+        "雪糕桶",
+        "反光桶",
+        "三角锥",
+        "路障"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "锥形",
+        "反光",
+        "红白相间"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 4,
+      "updated_at_ms": 1776656560446
+    },
+    {
+      "item_id": "roadblock_2",
+      "name": "拒马",
+      "type": [
+        "拒马",
+        "路障"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "锋利",
+        "黄黑相间"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776656412088
+    },
+    {
+      "item_id": "roadblock_3",
+      "name": "减速带",
+      "type": [
+        "减速带"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "黄黑相间"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1776656443598
+    },
+    {
+      "item_id": "pillar_01",
+      "name": "石柱",
+      "type": [
+        "柱子",
+        "石柱",
+        "水泥柱"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "水泥制",
+        "高",
+        "坚硬"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 2,
+      "updated_at_ms": 1776795429574
+    },
+    {
+      "item_id": "pillar_02",
+      "name": "蓝色曲率锚",
+      "type": [
+        "曲率锚",
+        "引力锚",
+        "柱子"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "蓝色",
+        "发光"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 2,
+      "updated_at_ms": 1777221890374
+    },
+    {
+      "item_id": "pillar_03",
+      "name": "红色曲率锚",
+      "type": [
+        "曲率锚",
+        "引力锚",
+        "柱子"
+      ],
+      "aliases": [],
+      "desc_labels": [
+        "红色",
+        "发光"
+      ],
+      "attrs": {},
+      "status": "active",
+      "version": 1,
+      "updated_at_ms": 1777221919655
     }
   ]
 }

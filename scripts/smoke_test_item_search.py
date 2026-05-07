@@ -1,20 +1,19 @@
 import json
-import os
 import sys
 from pathlib import Path
 
-from sentence_transformers import SentenceTransformer
-
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
+from app import _create_model
+from embs.settings import Settings
 from item_search import Item, ItemSearchEngine, SearchRequest
 
 
 def main() -> None:
-    model_name = os.getenv("MODEL_NAME", "BAAI/bge-small-zh-v1.5")
-    device = os.getenv("DEVICE", "cpu")
+    repo_root = Path(__file__).resolve().parents[1]
+    settings = Settings.from_file(base_dir=repo_root)
 
-    items_path = Path(__file__).resolve().parents[1] / "data" / "items_sample.json"
+    items_path = repo_root / "data" / "items_sample.json"
     payload = json.loads(items_path.read_text(encoding="utf-8"))
     items_raw = payload["items"] if isinstance(payload, dict) else payload
     items = []
@@ -36,7 +35,7 @@ def main() -> None:
             )
         )
 
-    model = SentenceTransformer(model_name, device=device)
+    model = _create_model(settings)
     engine = ItemSearchEngine(model)
     stats = engine.load_items(items)
     print("Loaded:", stats)

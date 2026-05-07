@@ -9,6 +9,17 @@
 
 ## 1) 一键启动
 
+项目会自动读取根目录 `config.json` 配置文件。当前仓库中的 `config.json` 已预设为远程 Qwen3 embedding 服务。
+
+```json
+{
+  "embedding_backend": "remote",
+  "model_name": "Qwen3-Embedding-0.6B-GPTQ-Int8",
+  "embedding_api_url": "https://teammate-slm.seasungame.com:30640/emb/v1/embeddings",
+  "embedding_timeout_s": 30
+}
+```
+
 ```powershell
 .\start.ps1
 ```

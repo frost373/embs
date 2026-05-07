@@ -50,6 +50,7 @@ DEFAULT_SYNONYMS: dict[str, str] = {
     "蓝": "蓝色",
     "绿": "绿色",
     "黄": "黄色",
+    "青": "青色",
     "黑": "黑色",
     "白": "白色",
     "灰": "灰色",
@@ -81,6 +82,7 @@ DEFAULT_COLOR_LABELS: set[str] = {
     "蓝色",
     "绿色",
     "黄色",
+    "青色",
     "黑色",
     "白色",
     "灰色",
@@ -135,6 +137,9 @@ class Normalizer:
     def is_generic_noun(self, text: str) -> bool:
         return self.norm(text) in self.generic_nouns
 
+    def is_color(self, text: str) -> bool:
+        return self.norm(text) in self.color_labels
+
     def type_coef(self, label: str) -> float:
-        # Changed to 1.0 to fully weight color matches (was 0.2)
-        return 1.0 if self.norm(label) in self.color_labels else 1.0
+        # Weight hook for desc terms. Kept neutral at 1.0 for now.
+        return 1.0

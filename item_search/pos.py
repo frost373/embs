@@ -178,8 +178,8 @@ def parse_query(
         flag = str(flag or "")
         tokens.append(ParsedToken(text=t, pos=flag))
 
-        # Domain rule: colors are treated as JJ even if POS tagging is noisy
-        if normalizer.type_coef(t) < 1.0:
+        # Domain rule: colors are treated as JJ even if POS tagging is noisy.
+        if normalizer.is_color(t):
             jj.append(t)
             continue
 

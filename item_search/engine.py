@@ -166,8 +166,10 @@ class ItemSearchEngine:
                 merged.append(name)
 
             for t in type_phrases:
-                if not t or t in seen:
+                if not t:
                     continue
+                # Keep type phrases in their own scoring slot even when they duplicate the display name.
+                # NN scoring prefers the type slot when present, so dropping a duplicate type can hide an exact type match.
                 seen.add(t)
                 merged.append(t)
                 type_phrase_count += 1
@@ -686,7 +688,17 @@ class ItemSearchEngine:
                     p_nn=p_nn_row,
                     p_jj=p_jj_row,
                 )
-            out.append(ScoredItem(id=item.id, name=item.name, score=total, confidence=conf, explain=explain))
+            out.append(
+                ScoredItem(
+                    id=item.id,
+                    name=item.name,
+                    score=total,
+                    confidence=conf,
+                    type=item.type,
+                    labels=item.desc_labels,
+                    explain=explain,
+                )
+            )
 
         if decision.status == "ACCEPT":
             best = out[0]

@@ -1,0 +1,15 @@
+{
+  "model_name": "Qwen3-Embedding-0.6B-GPTQ-Int8",
+  "device": "cpu",
+  "storage_backend": "file",
+  "data_dir": "data",
+  "items_path": "data/items.json",
+  "sqlite_path": "data/embs.db",
+  "admin_api_key": null,
+  "pos_backend_default": "jieba",
+  "enable_bm25_default": true,
+  "auto_rebuild_on_startup": true,
+  "embedding_backend": "remote",
+  "embedding_api_url": "https://teammate-slm.seasungame.com:30640/emb/v1/embeddings",
+  "embedding_timeout_s": 30
+}

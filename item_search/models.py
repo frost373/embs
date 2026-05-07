@@ -109,6 +109,8 @@ class ScoredItem:
     name: str
     score: float
     confidence: float
+    type: str | list[str] | None = None
+    labels: tuple[str, ...] = ()
     explain: MatchExplain | None = None
 
 

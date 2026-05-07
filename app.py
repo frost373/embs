@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from embs.embeddings import RemoteEmbeddingClient
 from embs.settings import Settings
 from embs.service import IndexInfo, ItemSearchService
 from embs.store import FileItemStore, ItemAlreadyExistsError, ItemNotFoundError, SqliteItemStore, StoreError
@@ -21,6 +22,21 @@ def _get_store(settings: Settings):
     if settings.storage_backend == "sqlite":
         return SqliteItemStore(settings.sqlite_path)
     return FileItemStore(settings.items_path)
+
+
+def _create_model(settings: Settings):
+    if settings.embedding_backend == "remote":
+        if not settings.embedding_api_url:
+            raise RuntimeError("embedding_api_url is required when embedding_backend=remote")
+        return RemoteEmbeddingClient(
+            api_url=settings.embedding_api_url,
+            model_name=settings.model_name,
+            timeout_s=settings.embedding_timeout_s,
+        )
+
+    from sentence_transformers import SentenceTransformer
+
+    return SentenceTransformer(settings.model_name, device=settings.device)
 
 
 def _require_admin(request: Request) -> None:
@@ -158,7 +174,7 @@ class ScoreTopNIn(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     query: str
-    item_ids: list[str] = Field(default_factory=list, alias="candidate_ids")
+    item_ids: list[str] | None = Field(default=None, alias="candidate_ids")
     top_n: int = Field(default=10, ge=1)
     debug: bool = False
     config: SearchConfigIn = Field(default_factory=SearchConfigIn)
@@ -177,7 +193,7 @@ def create_app(
     model_override: object | None = None,
     store_override: object | None = None,
 ) -> FastAPI:
-    settings = settings or Settings.from_env(base_dir=Path(__file__).resolve().parent)
+    settings = settings or Settings.from_file(base_dir=Path(__file__).resolve().parent)
     app = FastAPI(title="embs: Item Catalog + Semantic Search API", version="2.0.0")
 
     app.state.settings = settings
@@ -206,9 +222,7 @@ def create_app(
             app.state.store = _get_store(settings)
 
         if app.state.model is None:
-            from sentence_transformers import SentenceTransformer
-
-            app.state.model = SentenceTransformer(settings.model_name, device=settings.device)
+            app.state.model = _create_model(settings)
 
         from item_search import ItemSearchEngine
 
@@ -230,6 +244,7 @@ def create_app(
             "status": "ok" if svc is not None else "starting",
             "model": settings.model_name,
             "device": settings.device,
+            "embedding_backend": settings.embedding_backend,
             "storage_backend": settings.storage_backend,
             "catalog_version": int(meta.catalog_version) if meta is not None else 0,
             "items_loaded": int(svc.engine.loaded_item_count()) if svc is not None else 0,
@@ -246,6 +261,7 @@ def create_app(
             {
                 "model": settings.model_name,
                 "device": settings.device,
+                "embedding_backend": settings.embedding_backend,
                 "storage_backend": settings.storage_backend,
                 "data_dir": str(settings.data_dir),
                 "catalog": {
@@ -531,11 +547,10 @@ def create_app(
             raise HTTPException(status_code=400, detail="pos_backend must be jieba|hanlp")
 
         item_ids = [str(v) for v in (payload.item_ids or []) if str(v).strip()]
+        candidate_ids = tuple(item_ids) if item_ids else None
         top_n = int(payload.top_n)
         if top_n <= 0:
             raise HTTPException(status_code=400, detail="top_n must be >= 1")
-        if not item_ids:
-            return JSONResponse({"items": []})
 
         cfg = SearchConfig(
             top_k=top_n,
@@ -551,7 +566,7 @@ def create_app(
             query=payload.query,
             config=cfg,
             debug=payload.debug,
-            candidate_ids=tuple(item_ids),
+            candidate_ids=candidate_ids,
             pos_backend=pos_backend,
         )
 
@@ -565,7 +580,14 @@ def create_app(
         def _scored_out(it):
             if it is None:
                 return None
-            out = {"id": it.id, "name": it.name, "score": it.score, "confidence": it.confidence}
+            out = {
+                "id": it.id,
+                "name": it.name,
+                "type": it.type,
+                "labels": list(it.labels),
+                "score": it.score,
+                "confidence": it.confidence,
+            }
             if it.explain is not None:
                 out["explain"] = {
                     "s_total": it.explain.s_total,

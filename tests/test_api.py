@@ -138,6 +138,23 @@ def test_import_rebuild_and_search(client: TestClient) -> None:
     assert ids == cand
 
 
+def test_item_search_topn_returns_item_fields(client: TestClient) -> None:
+    headers = {"x-api-key": "secret"}
+    r = client.post("/v1/items/import?rebuild=true&mode=replace", headers=headers, json=SAMPLE_PAYLOAD)
+    assert r.status_code == 200
+
+    r = client.post("/v1/item_search/topn", json={"query": "车", "top_n": 2})
+    assert r.status_code == 200
+    out = r.json()
+    items = out.get("items")
+    assert isinstance(items, list)
+    assert len(items) == 2
+    first = items[0]
+    assert {"id", "name", "type", "labels", "score", "confidence"}.issubset(first.keys())
+    assert isinstance(first["name"], str)
+    assert isinstance(first["labels"], list)
+
+
 def test_index_refresh(client: TestClient) -> None:
     headers = {"x-api-key": "secret"}
     r = client.post("/v1/items/import?rebuild=true&mode=replace", headers=headers, json=SAMPLE_PAYLOAD)
