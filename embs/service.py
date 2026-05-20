@@ -57,8 +57,8 @@ class ItemSearchService:
                 )
                 for it in items
             ]
-            stats = self._engine.load_items(engine_items, enable_bm25=enable_bm25)
             meta = self._store.get_meta()
+            stats = self._engine.load_items(engine_items, enable_bm25=enable_bm25, catalog_version=int(meta.catalog_version))
 
             info = IndexInfo(
                 catalog_version=int(meta.catalog_version),

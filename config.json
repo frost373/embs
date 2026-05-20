@@ -11,5 +11,8 @@
   "auto_rebuild_on_startup": true,
   "embedding_backend": "remote",
   "embedding_api_url": "https://teammate-slm.seasungame.com:30640/emb/v1/embeddings",
-  "embedding_timeout_s": 30
+  "embedding_timeout_s": 30,
+  "product_score_cache_enabled": true,
+  "product_score_cache_ttl_s": 300,
+  "product_score_cache_max_entries": 20000
 }

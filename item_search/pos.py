@@ -195,6 +195,12 @@ def parse_query(
         elif _is_noun_flag(flag):
             nn.append(t)
 
+    raw_norm = normalizer.norm(raw)
+    if vocab and raw_norm and raw_norm not in STOP_TOKENS and raw_norm in vocab.known_nouns:
+        # Preserve domain phrases that POS tokenization splits, e.g. "曲率锚" -> "曲率" + "锚".
+        nn.append(raw_norm)
+        tokens.append(ParsedToken(text=raw_norm, pos="NN(exact)"))
+
     nn_unique: list[str] = []
     seen = set()
     for n in nn:

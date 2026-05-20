@@ -226,7 +226,12 @@ def create_app(
 
         from item_search import ItemSearchEngine
 
-        engine = ItemSearchEngine(app.state.model)
+        engine = ItemSearchEngine(
+            app.state.model,
+            product_score_cache_enabled=settings.product_score_cache_enabled,
+            product_score_cache_ttl_s=settings.product_score_cache_ttl_s,
+            product_score_cache_max_entries=settings.product_score_cache_max_entries,
+        )
         app.state.service = ItemSearchService(engine=engine, store=app.state.store, enable_bm25_default=settings.enable_bm25_default)
 
         if settings.auto_rebuild_on_startup:
@@ -609,7 +614,10 @@ def create_app(
             rows.append(res.best)
         rows.extend(list(res.alternatives))
         rows = rows[:top_n]
-        return JSONResponse({"items": [_scored_out(r) for r in rows if r is not None]})
+        body: dict[str, Any] = {"items": [_scored_out(r) for r in rows if r is not None]}
+        if payload.debug:
+            body["debug"] = {"cache": res.cache_debug or svc.engine.product_score_cache_info()}
+        return JSONResponse(body)
 
     return app
 

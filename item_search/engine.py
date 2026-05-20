@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import math
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 import numpy as np
 
@@ -63,6 +66,67 @@ class _Index:
     neg_desc: NegDistribution
 
 
+@dataclass
+class _ProductScoreRequestStats:
+    hits: int = 0
+    misses: int = 0
+
+
+@dataclass(frozen=True)
+class _NnProductScore:
+    sim: float
+    name_phrase: str | None
+
+
+@dataclass(frozen=True)
+class _JjProductScore:
+    sim: float
+    best_label: str | None
+
+
+_PRODUCT_SCORE_CACHE_MISS = object()
+
+
+class _ProductScoreCache:
+    def __init__(self, *, enabled: bool, ttl_s: float, max_entries: int) -> None:
+        self.enabled = bool(enabled)
+        self.ttl_s = max(0.001, float(ttl_s))
+        self.max_entries = max(1, int(max_entries))
+        self._lock = threading.RLock()
+        self._entries: OrderedDict[tuple[Any, ...], tuple[float, object]] = OrderedDict()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def size(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def get(self, key: tuple[Any, ...], now: float) -> object:
+        if not self.enabled:
+            return _PRODUCT_SCORE_CACHE_MISS
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return _PRODUCT_SCORE_CACHE_MISS
+            expires_at, value = entry
+            if expires_at <= now:
+                self._entries.pop(key, None)
+                return _PRODUCT_SCORE_CACHE_MISS
+            self._entries.move_to_end(key)
+            return value
+
+    def set(self, key: tuple[Any, ...], value: object, now: float) -> None:
+        if not self.enabled:
+            return
+        with self._lock:
+            self._entries[key] = (now + self.ttl_s, value)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self.max_entries:
+                self._entries.popitem(last=False)
+
+
 class _Embedder:
     def __init__(self, model) -> None:
         self._model = model
@@ -107,10 +171,25 @@ def _cos_sim_matrix(vecs: np.ndarray, q: np.ndarray) -> np.ndarray:
 
 
 class ItemSearchEngine:
-    def __init__(self, model, normalizer: Normalizer | None = None) -> None:
+    def __init__(
+        self,
+        model,
+        normalizer: Normalizer | None = None,
+        *,
+        product_score_cache_enabled: bool = True,
+        product_score_cache_ttl_s: float = 300.0,
+        product_score_cache_max_entries: int = 20000,
+    ) -> None:
         self._normalizer = normalizer or Normalizer()
         self._embedder = _Embedder(model)
         self._index: _Index | None = None
+        self._index_generation = 0
+        self._catalog_version = 0
+        self._product_score_cache = _ProductScoreCache(
+            enabled=product_score_cache_enabled,
+            ttl_s=product_score_cache_ttl_s,
+            max_entries=product_score_cache_max_entries,
+        )
 
     def loaded_item_count(self) -> int:
         return len(self._index.items) if self._index is not None else 0
@@ -119,9 +198,164 @@ class ItemSearchEngine:
     def normalizer(self) -> Normalizer:
         return self._normalizer
 
-    def load_items(self, items: list[Item], enable_bm25: bool = True) -> LoadItemsResult:
+    def _mark_index_loaded(self, catalog_version: int | None) -> None:
+        self._index_generation += 1
+        if catalog_version is not None:
+            self._catalog_version = int(catalog_version)
+        else:
+            self._catalog_version = self._index_generation
+        self._product_score_cache.clear()
+
+    def product_score_cache_info(self) -> dict[str, int | bool]:
+        return {
+            "enabled": self._product_score_cache.enabled,
+            "cache_size": self._product_score_cache.size(),
+            "catalog_version": int(self._catalog_version),
+        }
+
+    def _score_cache_config_key(self, cfg: SearchConfig) -> tuple[Any, ...]:
+        heur = cfg.heuristics
+        return (
+            bool(heur.nn_suffix_match),
+            float(heur.nn_suffix_boost_to),
+            tuple(self._normalizer.norm(h) for h in heur.head_nouns),
+        )
+
+    def _nn_product_score(
+        self,
+        *,
+        idx: _Index,
+        item_pos: int,
+        nn_text: str,
+        nn_vec: np.ndarray,
+        raw_query_norm: str,
+        head_whitelist: set[str],
+        cfg: SearchConfig,
+        now: float,
+        stats: _ProductScoreRequestStats,
+    ) -> _NnProductScore:
+        item = idx.items[item_pos]
+        name_phrase = item.name_phrases[0] if item.name_phrases else self._normalizer.norm(item.item.name)
+        name_exact = bool(raw_query_norm and name_phrase and raw_query_norm == name_phrase)
+        if name_exact:
+            return _NnProductScore(sim=1.0, name_phrase=name_phrase)
+
+        if not idx.name_phrase_vectors.size:
+            return _NnProductScore(sim=0.0, name_phrase=None)
+
+        key = (
+            "nn",
+            int(self._catalog_version),
+            int(self._index_generation),
+            self._score_cache_config_key(cfg),
+            item.item.id,
+            nn_text,
+        )
+        cached = self._product_score_cache.get(key, now)
+        if cached is not _PRODUCT_SCORE_CACHE_MISS:
+            stats.hits += 1
+            return cached  # type: ignore[return-value]
+        stats.misses += 1
+
+        phrase_indices_all = np.where(idx.name_phrase_owner == item_pos)[0]
+        if not phrase_indices_all.size:
+            score = _NnProductScore(sim=0.0, name_phrase=None)
+            self._product_score_cache.set(key, score, now)
+            return score
+
+        phrase_indices = phrase_indices_all
+        base_offset = 0
+        if item.type_phrase_count > 0 and phrase_indices_all.size >= 2:
+            start = 1
+            end = min(int(1 + item.type_phrase_count), int(phrase_indices_all.size))
+            if end > start:
+                phrase_indices = phrase_indices_all[start:end]
+                base_offset = start
+
+        phrase_vecs = idx.name_phrase_vectors[phrase_indices]
+        phrase_texts = item.name_phrases[base_offset : base_offset + int(phrase_vecs.shape[0])]
+        sims = phrase_vecs @ nn_vec
+        bi = int(np.argmax(sims))
+        sim = float(sims[bi])
+
+        exact_idx = next((li for li, phrase in enumerate(phrase_texts) if phrase == nn_text), None)
+        if exact_idx is not None:
+            bi = int(exact_idx)
+            sim = 1.0
+
+        # Lexical suffix match for head nouns: "车" should strongly match "卡车/货车/汽车".
+        if exact_idx is None and cfg.heuristics.nn_suffix_match and nn_text in head_whitelist:
+            lex_idx: list[int] = []
+            for li, phrase in enumerate(phrase_texts):
+                if not phrase:
+                    continue
+                if phrase == nn_text or phrase.endswith(nn_text):
+                    lex_idx.append(li)
+            if lex_idx:
+                lex_idx_arr = np.asarray(lex_idx, dtype=np.int32)
+                lex_best = int(lex_idx_arr[int(np.argmax(sims[lex_idx_arr]))])
+                lex_sim = float(sims[lex_best])
+                boost_to = float(max(0.0, min(1.0, cfg.heuristics.nn_suffix_boost_to)))
+                lex_sim = max(lex_sim, boost_to)
+                if lex_sim > sim:
+                    bi = lex_best
+                    sim = lex_sim
+
+        local_idx = int(base_offset + bi)
+        score = _NnProductScore(
+            sim=float(sim),
+            name_phrase=item.name_phrases[local_idx] if local_idx < len(item.name_phrases) else None,
+        )
+        self._product_score_cache.set(key, score, now)
+        return score
+
+    def _jj_product_score(
+        self,
+        *,
+        idx: _Index,
+        item_pos: int,
+        jj_text: str,
+        jj_vec: np.ndarray,
+        now: float,
+        stats: _ProductScoreRequestStats,
+    ) -> _JjProductScore:
+        item = idx.items[item_pos]
+        if not idx.desc_label_vectors.size:
+            return _JjProductScore(sim=0.0, best_label=None)
+
+        key = (
+            "jj",
+            int(self._catalog_version),
+            int(self._index_generation),
+            item.item.id,
+            jj_text,
+        )
+        cached = self._product_score_cache.get(key, now)
+        if cached is not _PRODUCT_SCORE_CACHE_MISS:
+            stats.hits += 1
+            return cached  # type: ignore[return-value]
+        stats.misses += 1
+
+        item_labels = [l for l in item.desc_labels if l in idx.desc_label_to_idx]
+        if not item_labels:
+            score = _JjProductScore(sim=0.0, best_label=None)
+            self._product_score_cache.set(key, score, now)
+            return score
+
+        label_vecs = idx.desc_label_vectors[[idx.desc_label_to_idx[l] for l in item_labels]]
+        sims = label_vecs @ jj_vec if label_vecs.size else np.zeros((0,), np.float32)
+        if sims.size:
+            bi = int(np.argmax(sims))
+            score = _JjProductScore(sim=float(sims[bi]), best_label=item_labels[bi] if bi < len(item_labels) else None)
+        else:
+            score = _JjProductScore(sim=0.0, best_label=None)
+        self._product_score_cache.set(key, score, now)
+        return score
+
+    def load_items(self, items: list[Item], enable_bm25: bool = True, catalog_version: int | None = None) -> LoadItemsResult:
         if not items:
             self._index = None
+            self._mark_index_loaded(catalog_version)
             return LoadItemsResult(
                 item_count=0,
                 name_phrase_count=0,
@@ -288,7 +522,7 @@ class ItemSearchEngine:
         neg_name = build_neg_distribution(name_phrase_vecs)
         neg_desc = build_neg_distribution(desc_label_vecs)
 
-        self._index = _Index(
+        new_index = _Index(
             items=tuple(indexed),
             id_to_pos=id_to_pos,
             bm25=bm25,
@@ -304,6 +538,8 @@ class ItemSearchEngine:
             neg_name=neg_name,
             neg_desc=neg_desc,
         )
+        self._index = new_index
+        self._mark_index_loaded(catalog_version)
 
         return LoadItemsResult(
             item_count=len(indexed),
@@ -427,78 +663,63 @@ class ItemSearchEngine:
         # tuple: (pos, total, s_nn, s_nn_vec, s_nn_bm25, s_jj, nn_matches, jj_matches)
 
         tau_cover = cfg.thresholds.tau_cover
+        raw_query_norm = self._normalizer.norm(req.query)
+        cache_stats = _ProductScoreRequestStats()
+        cache_now = time.monotonic()
 
         for p in cand_list:
             item = idx.items[p]
+            name_phrase = item.name_phrases[0] if item.name_phrases else self._normalizer.norm(item.item.name)
+            name_exact = bool(raw_query_norm and name_phrase and raw_query_norm == name_phrase)
 
             s_nn_vec = 0.0
             nn_matches: list[dict] = []
-            if valid_nns and idx.name_phrase_vectors.size:
-                phrase_indices_all = np.where(idx.name_phrase_owner == p)[0]
-                if phrase_indices_all.size:
-                    phrase_indices = phrase_indices_all
-                    base_offset = 0
-                    if item.type_phrase_count > 0 and phrase_indices_all.size >= 2:
-                        start = 1
-                        end = min(int(1 + item.type_phrase_count), int(phrase_indices_all.size))
-                        if end > start:
-                            phrase_indices = phrase_indices_all[start:end]
-                            base_offset = start
-
-                    phrase_vecs = idx.name_phrase_vectors[phrase_indices]
-                    phrase_texts = item.name_phrases[base_offset : base_offset + int(phrase_vecs.shape[0])]
-                    best_over_nns = 0.0
-                    best_detail = None
-                    for qi, qv in enumerate(nn_vecs):
-                        nn_text = valid_nns[qi]
-                        sims = phrase_vecs @ qv
-                        bi = int(np.argmax(sims))
-                        sim = float(sims[bi])
-
-                        # Lexical suffix match for head nouns: "车" should strongly match "卡车/货车/汽车".
-                        # This improves short queries (e.g., "红车") even when type lists don't include the hypernym.
-                        if heur.nn_suffix_match and nn_text in head_whitelist:
-                            lex_idx: list[int] = []
-                            for li, phrase in enumerate(phrase_texts):
-                                if not phrase:
-                                    continue
-                                if phrase == nn_text or phrase.endswith(nn_text):
-                                    lex_idx.append(li)
-                            if lex_idx:
-                                lex_idx_arr = np.asarray(lex_idx, dtype=np.int32)
-                                lex_best = int(lex_idx_arr[int(np.argmax(sims[lex_idx_arr]))])
-                                lex_sim = float(sims[lex_best])
-                                boost_to = float(max(0.0, min(1.0, heur.nn_suffix_boost_to)))
-                                lex_sim = max(lex_sim, boost_to)
-                                if lex_sim > sim:
-                                    bi = lex_best
-                                    sim = lex_sim
-
-                        if sim > best_over_nns:
-                            best_over_nns = sim
-                            local_idx = int(base_offset + bi)
-                            best_detail = {
-                                "nn": nn_text,
-                                "name_phrase": item.name_phrases[local_idx] if local_idx < len(item.name_phrases) else None,
-                                "sim": sim,
-                            }
-                    s_nn_vec = best_over_nns
-                    if best_detail:
-                        nn_matches.append(best_detail)
+            if name_exact:
+                s_nn_vec = 1.0
+                nn_matches.append(
+                    {
+                        "nn": raw_query_norm,
+                        "name_phrase": name_phrase,
+                        "sim": 1.0,
+                        "match": "name_exact",
+                    }
+                )
+            elif valid_nns and idx.name_phrase_vectors.size:
+                best_over_nns = 0.0
+                best_detail = None
+                for qi, qv in enumerate(nn_vecs):
+                    nn_text = valid_nns[qi]
+                    nn_score = self._nn_product_score(
+                        idx=idx,
+                        item_pos=p,
+                        nn_text=nn_text,
+                        nn_vec=qv,
+                        raw_query_norm=raw_query_norm,
+                        head_whitelist=head_whitelist,
+                        cfg=cfg,
+                        now=cache_now,
+                        stats=cache_stats,
+                    )
+                    if nn_score.sim > best_over_nns:
+                        best_over_nns = float(nn_score.sim)
+                        best_detail = {
+                            "nn": nn_text,
+                            "name_phrase": nn_score.name_phrase,
+                            "sim": float(nn_score.sim),
+                        }
+                s_nn_vec = best_over_nns
+                if best_detail:
+                    nn_matches.append(best_detail)
 
             s_nn_bm25 = bm25_norm_by_pos.get(p, 0.0)
             s_nn = max(s_nn_vec, cfg.weights.gamma_bm25 * s_nn_bm25)
+            if name_exact:
+                s_nn = 1.0
 
             jj_weight_sum = 0.0
             jj_used_sum = 0.0
             jj_covered_weight_sum = 0.0
             jj_matches: list[dict] = []
-            item_labels = [l for l in item.desc_labels if l in idx.desc_label_to_idx]
-            label_vecs = (
-                idx.desc_label_vectors[[idx.desc_label_to_idx[l] for l in item_labels]]
-                if (jj_terms and idx.desc_label_vectors.size and item_labels)
-                else np.zeros((0, 0), np.float32)
-            )
 
             if jj_terms:
                 for j_idx, j in enumerate(jj_terms):
@@ -506,17 +727,17 @@ class ItemSearchEngine:
                     w = float(idx.desc_idf.get(j, 1.0)) * float(self._normalizer.type_coef(j))
                     jj_weight_sum += w
 
-                    sims = label_vecs @ qv if label_vecs.size else np.zeros((0,), np.float32)
-                    if sims.size:
-                        bi = int(np.argmax(sims))
-                        sim = float(sims[bi])
-                        used = float(sim if sim >= tau_cover else 0.0)
-                        best_label = item_labels[bi] if bi < len(item_labels) else None
-                    else:
-                        bi = -1
-                        sim = 0.0
-                        used = 0.0
-                        best_label = None
+                    jj_score = self._jj_product_score(
+                        idx=idx,
+                        item_pos=p,
+                        jj_text=j,
+                        jj_vec=qv,
+                        now=cache_now,
+                        stats=cache_stats,
+                    )
+                    sim = float(jj_score.sim)
+                    used = float(sim if sim >= tau_cover else 0.0)
+                    best_label = jj_score.best_label
 
                     if used > 0:
                         jj_covered_weight_sum += w
@@ -535,6 +756,8 @@ class ItemSearchEngine:
             s_jj = float(jj_used_sum / jj_weight_sum) if jj_weight_sum > 0 else 0.0
 
             total = alpha_eff * s_nn + beta_eff * s_jj
+            if name_exact:
+                total = 1.0
 
             scored.append((p, float(total), float(s_nn), float(s_nn_vec), float(s_nn_bm25), float(s_jj), nn_matches, jj_matches))
 
@@ -584,9 +807,10 @@ class ItemSearchEngine:
         p_spurious_top1 = p_nn_top1 if p_nn_top1 is not None else p_jj_top1
 
         # Coverage from stored per-JJ weights.
+        name_exact_top1 = any(m.get("match") == "name_exact" for m in top1[6])
         cov_weight_sum = float(sum(float(m.get("w") or 0.0) for m in top1[7])) if has_jj else 0.0
         cov_covered = float(sum(float(m.get("w") or 0.0) for m in top1[7] if float(m.get("used") or 0.0) > 0.0)) if has_jj else 0.0
-        coverage_top1 = float(cov_covered / cov_weight_sum) if cov_weight_sum > 0 else 0.0
+        coverage_top1 = 1.0 if name_exact_top1 else (float(cov_covered / cov_weight_sum) if cov_weight_sum > 0 else 0.0)
 
         # 1) Base decision from calibrated p_spurious when available; otherwise fall back to score thresholds.
         if has_nn and p_nn_top1 is not None:
@@ -674,13 +898,17 @@ class ItemSearchEngine:
                     s_nn_vec=s_nn_vec,
                     s_nn_bm25=s_nn_bm25,
                     s_jj=s_jj,
-                    coverage=float(
-                        (
-                            sum(float(m.get("w") or 0.0) for m in jj_matches if float(m.get("used") or 0.0) > 0.0)
-                            / max(1e-12, sum(float(m.get("w") or 0.0) for m in jj_matches))
+                    coverage=(
+                        1.0
+                        if any(m.get("match") == "name_exact" for m in nn_matches)
+                        else float(
+                            (
+                                sum(float(m.get("w") or 0.0) for m in jj_matches if float(m.get("used") or 0.0) > 0.0)
+                                / max(1e-12, sum(float(m.get("w") or 0.0) for m in jj_matches))
+                            )
+                            if jj_matches
+                            else 0.0
                         )
-                        if jj_matches
-                        else 0.0
                     ),
                     matched_jj=tuple(jj_matches),
                     matched_nn=tuple(nn_matches),
@@ -710,4 +938,18 @@ class ItemSearchEngine:
             best = None
             alternatives = tuple(out)
 
-        return SearchResult(decision=decision, parsed=parsed, best=best, alternatives=alternatives, p_spurious=p_spurious_top1)
+        cache_debug = {
+            "product_score_hits": int(cache_stats.hits),
+            "product_score_misses": int(cache_stats.misses),
+            "cache_size": int(self._product_score_cache.size()),
+            "catalog_version": int(self._catalog_version),
+        }
+
+        return SearchResult(
+            decision=decision,
+            parsed=parsed,
+            best=best,
+            alternatives=alternatives,
+            p_spurious=p_spurious_top1,
+            cache_debug=cache_debug,
+        )

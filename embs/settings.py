@@ -73,6 +73,9 @@ class Settings:
     embedding_backend: EmbeddingBackend = "local"
     embedding_api_url: str | None = None
     embedding_timeout_s: float = 30.0
+    product_score_cache_enabled: bool = True
+    product_score_cache_ttl_s: float = 300.0
+    product_score_cache_max_entries: int = 20000
 
     @staticmethod
     def from_file(config_path: Path | None = None, base_dir: Path | None = None) -> "Settings":
@@ -128,6 +131,14 @@ class Settings:
         embedding_api_url = str(embedding_api_url_raw).strip() if embedding_api_url_raw else None
 
         embedding_timeout_s = _parse_float(_get_value(config, "embedding_timeout_s"), default=30.0)
+        product_score_cache_enabled = _parse_bool(_get_value(config, "product_score_cache_enabled"), default=True)
+        product_score_cache_ttl_s = _parse_float(_get_value(config, "product_score_cache_ttl_s"), default=300.0)
+        try:
+            product_score_cache_max_entries = int(_get_value(config, "product_score_cache_max_entries", default=20000))
+        except (TypeError, ValueError):
+            product_score_cache_max_entries = 20000
+        if product_score_cache_max_entries <= 0:
+            product_score_cache_max_entries = 20000
 
         return Settings(
             model_name=model_name,
@@ -143,4 +154,7 @@ class Settings:
             embedding_backend=embedding_backend,  # type: ignore[arg-type]
             embedding_api_url=embedding_api_url,
             embedding_timeout_s=embedding_timeout_s,
+            product_score_cache_enabled=product_score_cache_enabled,
+            product_score_cache_ttl_s=product_score_cache_ttl_s,
+            product_score_cache_max_entries=product_score_cache_max_entries,
         )
